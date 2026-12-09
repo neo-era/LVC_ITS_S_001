@@ -11,6 +11,8 @@ type MLMarker = import('maplibre-gl').Marker;
 const SRC = 'alerts';
 const ROUTE = 'route';
 const ROUTE_ALT = 'route-alt';
+const TRACK = 'patrol-track';
+const TRACK_MARKS = 'patrol-marks';
 
 /** Bản đồ nền OpenStreetMap (OpenFreeMap) + vị trí xe + camera/điểm đen. Nạp trễ để màn hình lái xe mở nhanh. */
 export class MapView {
@@ -30,6 +32,8 @@ export class MapView {
   /** Chạm vào một tuyến thay thế (màu xám) khi đang chọn lộ trình. */
   onAltTap: (index: number) => void = () => {};
   private alts: { lat: number; lng: number }[][] = [];
+  private track: { lat: number; lng: number }[][] = [];
+  private trackMarks: { lat: number; lng: number; kind: string; name: string }[] = [];
 
   private static registered = false;
   private readonly styles = new Map<string, unknown>();
@@ -153,6 +157,22 @@ export class MapView {
     if (!map || map.getSource(SRC)) return;
     map.addSource(ROUTE, { type: 'geojson', data: this.routeGeoJSON() });
     map.addSource(ROUTE_ALT, { type: 'geojson', data: this.altGeoJSON() });
+    map.addSource(TRACK, { type: 'geojson', data: this.trackGeoJSON() });
+    // vết tuần tra nằm dưới tuyến dẫn đường
+    map.addLayer({
+      id: 'patrol-track-casing',
+      type: 'line',
+      source: TRACK,
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: { 'line-color': '#ffffff', 'line-width': 7, 'line-opacity': 0.9 },
+    });
+    map.addLayer({
+      id: 'patrol-track-line',
+      type: 'line',
+      source: TRACK,
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: { 'line-color': '#9333EA', 'line-width': 4 },
+    });
     map.addLayer({
       id: 'route-alt-casing',
       type: 'line',
@@ -181,6 +201,18 @@ export class MapView {
       layout: { 'line-cap': 'round', 'line-join': 'round' },
       paint: { 'line-color': '#2563EB', 'line-width': 6 },
     });
+    map.addSource(TRACK_MARKS, { type: 'geojson', data: this.marksGeoJSON() });
+    map.addLayer({
+      id: 'patrol-marks-dot',
+      type: 'circle',
+      source: TRACK_MARKS,
+      paint: {
+        'circle-radius': 7,
+        'circle-color': ['match', ['get', 'kind'], 'sang', '#16A34A', 'tat', '#DC2626', 'hu', '#EA580C', '#FACC15'],
+        'circle-stroke-width': 2,
+        'circle-stroke-color': '#ffffff',
+      },
+    });
     map.addSource(SRC, { type: 'geojson', data: alertsToGeoJSON(this.alerts) });
     map.addLayer({
       id: 'alerts-halo',
@@ -207,6 +239,43 @@ export class MapView {
       properties: {},
       geometry: { type: 'LineString' as const, coordinates: this.routePts.map((p) => [p.lng, p.lat]) },
     };
+  }
+
+  private trackGeoJSON() {
+    return {
+      type: 'Feature' as const,
+      properties: {},
+      geometry: { type: 'MultiLineString' as const, coordinates: this.track.filter((s) => s.length > 1).map((s) => s.map((p) => [p.lng, p.lat])) },
+    };
+  }
+
+  private marksGeoJSON() {
+    return {
+      type: 'FeatureCollection' as const,
+      features: this.trackMarks.map((m) => ({
+        type: 'Feature' as const,
+        properties: { kind: m.kind, name: m.name },
+        geometry: { type: 'Point' as const, coordinates: [m.lng, m.lat] },
+      })),
+    };
+  }
+
+  /** Trụ trên vết tuần tra, tô theo trạng thái: sang / tat / hu / chua (đi qua mà chưa ghi). */
+  setTrackMarks(marks: { lat: number; lng: number; kind: string; name: string }[]): void {
+    this.trackMarks = marks;
+    (this.map?.getSource(TRACK_MARKS) as import('maplibre-gl').GeoJSONSource | undefined)?.setData(this.marksGeoJSON());
+  }
+
+  /** Bỏ mũi tên xe (bản đồ chỉ để xem lại, không theo vị trí). */
+  hideCar(): void {
+    this.marker?.remove();
+    this.marker = null;
+  }
+
+  /** Vết tuần tra (tím); mảng rỗng = xoá. */
+  setTrack(segs: { lat: number; lng: number }[][]): void {
+    this.track = segs;
+    (this.map?.getSource(TRACK) as import('maplibre-gl').GeoJSONSource | undefined)?.setData(this.trackGeoJSON());
   }
 
   private altGeoJSON() {

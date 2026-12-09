@@ -1,6 +1,6 @@
 /** Sao lưu / khôi phục dữ liệu người dùng (A11): một tệp JSON chứa các mục lat.* trong localStorage. */
 // Không sao lưu: mã thiết bị (tránh hai máy trùng mã), chỉ mục bản đồ offline (gắn với bộ nhớ máy), trạng thái tạm.
-const SKIP = new Set(['lat.device', 'lat.offline.v1', 'lat.ofm.tiles', 'lat.trip.live', 'lat.share', 'lat.errlog.v1']);
+const SKIP = new Set(['lat.device', 'lat.offline.v1', 'lat.ofm.tiles', 'lat.trip.live', 'lat.patrol.track.live', 'lat.share', 'lat.errlog.v1']);
 const ok = (k: string) => k.startsWith('lat.') && !SKIP.has(k);
 
 export interface KV {

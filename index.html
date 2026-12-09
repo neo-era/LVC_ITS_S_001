@@ -444,7 +444,26 @@
     <button class="primary" id="btn-patrol-csv" type="button">Xuất báo cáo tuần tra (CSV)</button>
     <button class="secondary" id="btn-qr-print" type="button">In mã QR cho các trụ…</button>
     <button class="secondary" id="btn-patrol-reset" type="button">Xoá kết quả, bắt đầu lượt mới</button>
+    <h3 class="settings-sub">Vết tuần tra</h3>
+    <p class="muted note" id="track-live" role="status" aria-live="polite"></p>
+    <label class="field check" for="track-show"><span>Hiện vết lượt đang chạy trên bản đồ</span><input id="track-show" type="checkbox"></label>
+    <ul class="off-list" id="track-list"></ul>
+    <p class="muted note">Mỗi lượt bật tuần tra và lái xe, app ghi lại đường đã chạy (lưu trên máy, giữ 30 lượt gần nhất). <strong>KML</strong> mở bằng Google Earth / Google My Maps, có trụ đã ghi và trụ đi qua mà chưa ghi (màu vàng). <strong>GPX</strong> mở bằng các app GPS.</p>
   </div>
+</dialog>
+
+<dialog id="track-view" class="track-view" aria-labelledby="track-view-title">
+  <div class="track-view-head">
+    <button class="icon-btn" id="btn-track-back" type="button" aria-label="Quay lại">
+      <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>
+    </button>
+    <div class="track-view-title">
+      <h2 id="track-view-title">Vết tuần tra</h2>
+      <p id="track-view-sub"></p>
+    </div>
+  </div>
+  <div class="track-map" id="track-map"></div>
+  <p class="track-legend"><span class="lg"><span class="lg-line"></span>Đường đã chạy</span><span class="lg"><span class="lg-dot sang"></span>Sáng</span><span class="lg"><span class="lg-dot tat"></span>Tắt</span><span class="lg"><span class="lg-dot hu"></span>Hư</span><span class="lg"><span class="lg-dot chua"></span>Đi qua, chưa ghi</span></p>
 </dialog>
 
 <dialog id="shared" class="settings" aria-labelledby="shared-title">

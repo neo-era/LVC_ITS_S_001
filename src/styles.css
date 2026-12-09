@@ -1437,6 +1437,17 @@ select {
   border-radius: var(--radius-s);
   background: #000;
 }
+#track-list .off-row {
+  flex-wrap: wrap;
+}
+#track-list .off-row .off-name {
+  flex-basis: 100%;
+}
+#track-list .off-row button {
+  flex: 1;
+  min-width: 0;
+  padding: 0 6px;
+}
 #clip-list .off-row button {
   min-width: 48px;
   padding: 0 8px;
@@ -2663,3 +2674,80 @@ body {
     margin-left: 4px;
   }
 }
+
+/* Xem lại vết tuần tra: bản đồ toàn màn hình */
+.track-view {
+  width: 100vw;
+  max-width: 100vw;
+  height: 100dvh;
+  max-height: 100dvh;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: var(--bg);
+  color: var(--text);
+}
+.track-view[open] {
+  display: flex;
+  flex-direction: column;
+}
+.track-view-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: calc(env(safe-area-inset-top) + 8px) calc(env(safe-area-inset-right) + 12px) 8px calc(env(safe-area-inset-left) + 8px);
+  background: var(--surface);
+}
+.track-view-title {
+  min-width: 0;
+}
+.track-view-title h2 {
+  margin: 0;
+  font-size: 18px;
+}
+.track-view-title p {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+.track-map {
+  flex: 1;
+  min-height: 0;
+}
+.track-legend {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 8px calc(env(safe-area-inset-right) + 12px) calc(env(safe-area-inset-bottom) + 8px) calc(env(safe-area-inset-left) + 12px);
+  background: var(--surface);
+  font-size: 13px;
+  font-weight: 600;
+}
+.track-legend .lg-line {
+  display: inline-block;
+  width: 22px;
+  height: 4px;
+  border-radius: 2px;
+  background: #9333ea;
+}
+.track-legend .lg {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.track-legend .lg-dot {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid #fff;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.25);
+}
+.lg-dot.sang { background: #16a34a; }
+.lg-dot.tat { background: #dc2626; }
+.lg-dot.hu { background: #ea580c; }
+.lg-dot.chua { background: #facc15; }

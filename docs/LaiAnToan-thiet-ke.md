@@ -91,6 +91,7 @@ Lõi: TypeScript + Vite + MapLibre GL. Vỏ native bằng Capacitor chỉ bổ s
 | 7 | Lệnh giọng nói | `voicecmd.ts` | khớp nguyên từ, phân biệt “đèn/đến” |
 | 8 | Camera hành trình | `dashcam.ts` | IndexedDB, quay vòng theo dung lượng, tự khoá khi va chạm |
 | 9 | Tuần tra chiếu sáng | `patrol.ts` | CSV/GeoJSON; lưu danh sách đã đọc (JSON gọn); `PoleTracker` giữ trụ đang hiện 4 s; báo cáo dùng toạ độ trụ; cảnh báo mã trùng |
+| 9b | Vết tuần tra | `patrol-track.ts` | Ghi khi bật tuần tra + GPS thật: lọc sai số > 35 m, bước < 8 m, nhảy > 55 m/s; mất GPS > 2 phút tách đoạn; tối đa 30.000 điểm/lượt (đầy thì lưu và mở lượt mới). Lưu lượt dở mỗi 30 s (`lat.patrol.track.live`), mở lại app thì tự lưu. Danh sách `lat.patrol.tracks.v1` (toạ độ ×1e5 hiệu số, giữ 30 lượt; đầy bộ nhớ bỏ lượt cũ). Bản đồ: vết tím khi chạy; hộp Xem lại riêng (trụ sáng/tắt/hư/đi qua chưa ghi ≤ 25 m). Xuất KML (Google Earth/My Maps) + GPX 1.1. |
 | 10 | QR trên trụ | `qr.ts` | `?tru=` chỉ nhận mã an toàn; không có GPS thì xin vị trí 1 lần; gửi ngay; in theo lô 200 mã |
 | 11 | Đèn tín hiệu (GLOSA) | `signals.ts` | chỉ nút phía trước (±60°); không khuyên tăng tốc, biên 3 s, cần ≥ 8 s xanh; không có giới hạn → không khuyên; giọng chỉ đọc màu + giây |
 | 12 | Thời tiết | `weather.ts` | Open-Meteo, 15 phút/lần, hạn giờ bằng AbortController |

@@ -10,6 +10,7 @@ import { ImpactDetector } from './dashcam-plan';
 import { fleetPingBody, shareName } from './fleet';
 import { Obd, ObdSanity } from './obd';
 import { dupCodes, parsePoles, patrolCsv, PoleTracker, STATUS_LABEL, type PatrolRecord, type Pole, type PoleStatus } from './patrol';
+import { addTrack, decodeTracks, encodeTracks, fmtKm, passedUnmarked, trackFileBase, trackGpx, trackKml, trackLabel, TrackRecorder, type PatrolTrack, type TrackMark } from './patrol-track';
 import { poleFromSearch, poleUrl, qrSvg } from './qr';
 import { fmtVnTime, type Report } from './reports';
 import { glosa, parseSignals, phaseAt, pickApproach, signalAhead, type SignalPlan } from './signals';
@@ -28,6 +29,10 @@ export interface Ctx2 extends Ctx {
   setSpeedOverride: (kmh: number | null) => void;
   vehicle: () => Vehicle;
   showDialog: (id: string) => void;
+  /** Vẽ vết tuần tra lên bản đồ ([] = xoá). */
+  setTrack: (segs: { lat: number; lng: number }[][]) => void;
+  /** Mở hộp xem lại một lượt: bản đồ riêng, vẽ vết và trụ theo trạng thái. */
+  showTrack: (t: { label: string; segs: { lat: number; lng: number }[][]; marks: { lat: number; lng: number; kind: string; name: string }[] }) => Promise<void>;
 }
 
 const rand = (n: number) => {
@@ -41,9 +46,8 @@ const rand = (n: number) => {
   return out.join('').toUpperCase();
 };
 
-/** fetch có hạn giờ (AbortSignal.timeout chưa có trên iOS < 16). */
-function download(name: string, text: string): void {
-  const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
+function download(name: string, text: string, type = 'text/csv;charset=utf-8'): void {
+  const url = URL.createObjectURL(new Blob([text], { type }));
   const a = document.createElement('a');
   a.href = url;
   a.download = name;
@@ -359,14 +363,19 @@ export function setupFeatures2(ctx: Ctx2) {
     } else {
       current = null;
       tracker.reset();
+      finishTrack();
     }
+    renderTracks();
   });
   $('btn-patrol').addEventListener('click', () => {
     renderPatrolInfo();
+    renderTracks();
     ctx.showDialog('patrol');
   });
   $('btn-patrol-csv').addEventListener('click', () => download(`tuan-tra-${new Date().toISOString().slice(0, 10)}.csv`, patrolCsv(poles, records)));
   $('btn-patrol-reset').addEventListener('click', () => {
+    finishTrack();
+    renderTracks();
     records = [];
     savePatrol();
     renderPatrolInfo();
@@ -416,6 +425,159 @@ export function setupFeatures2(ctx: Ctx2) {
       ctx.speak(`Sắp tới trụ ${current.pole.code}.`);
     }
   }
+
+  /* ===== 9b. Vết tuần tra ===== */
+  const TRACKS = 'lat.patrol.tracks.v1';
+  const TRACK_LIVE = 'lat.patrol.track.live';
+  const TRACK_SHOW = 'lat.patrol.trackshow';
+  let tracks: PatrolTrack[] = decodeTracks(ctx.lsGet(TRACKS));
+  let rec: TrackRecorder | null = null;
+  let liveSavedAt = 0;
+  let drawnAt = 0;
+  const showBox = $('track-show') as HTMLInputElement;
+  showBox.checked = ctx.lsGet(TRACK_SHOW) !== '0';
+  showBox.addEventListener('change', () => {
+    ctx.lsSet(TRACK_SHOW, showBox.checked ? '1' : '0');
+    ctx.setTrack(showBox.checked && rec ? rec.segments() : []);
+  });
+  /** Kết quả trụ (đã ghi) kèm toạ độ trụ để in lên KML/GPX. */
+  function trackMarks(): TrackMark[] {
+    const at = new Map(poles.map((p) => [p.code, p]));
+    return records.flatMap((r) => {
+      const p = at.get(r.code);
+      return p ? [{ code: r.code, status: r.status, t: r.t, lat: p.lat, lng: p.lng }] : [];
+    });
+  }
+  /** Lưu danh sách lượt; đầy bộ nhớ thì bỏ dần lượt cũ nhất. */
+  function saveTracks(): void {
+    let dropped = 0;
+    while (!ctx.lsSet(TRACKS, encodeTracks(tracks))) {
+      if (tracks.length <= 1) return ctx.toast('Bộ nhớ máy đầy: chưa lưu được vết tuần tra. Hãy xuất KML/GPX ngay.');
+      tracks = tracks.slice(0, -1);
+      dropped++;
+    }
+    if (dropped) ctx.toast(`Bộ nhớ máy gần đầy: đã bỏ ${dropped} lượt vết cũ nhất.`);
+  }
+  function saveLive(): void {
+    if (rec) ctx.lsSet(TRACK_LIVE, JSON.stringify(rec.snapshot()));
+  }
+  /** Kết thúc lượt đang ghi và lưu vào danh sách. */
+  function finishTrack(end = Date.now(), quiet = false): void {
+    const r = rec;
+    rec = null;
+    ctx.lsSet(TRACK_LIVE, '');
+    ctx.setTrack([]);
+    if (!r) return;
+    const tr = r.finish(end, trackMarks());
+    if (!tr) return;
+    tracks = addTrack(tracks, tr);
+    saveTracks();
+    if (!quiet) ctx.toast(`Đã lưu vết tuần tra: ${fmtKm(tr.distM)}, ${tr.marks.length} trụ.`);
+  }
+  // app bị đóng giữa lượt (hết pin, hệ điều hành tắt): lưu lượt dở dang ngay khi mở lại
+  {
+    let live: TrackRecorder | null = null;
+    try {
+      live = TrackRecorder.restore(JSON.parse(ctx.lsGet(TRACK_LIVE) || 'null'));
+    } catch {
+      live = null;
+    }
+    if (live) {
+      rec = live;
+      const lastMark = Math.max(0, ...records.map((r) => r.t).filter((t) => t >= live!.start));
+      finishTrack(Math.max(live.lastT(), lastMark), true);
+    } else ctx.lsSet(TRACK_LIVE, '');
+  }
+  function trackSample(f: GpsSample): void {
+    if (!patrolOn) return;
+    rec ??= new TrackRecorder(f.t);
+    if (!rec.push(f)) {
+      if (rec.full()) {
+        // đủ số điểm tối đa của một lượt: lưu lại rồi ghi tiếp lượt mới
+        finishTrack(f.t, true);
+        ctx.toast('Lượt tuần tra rất dài: đã lưu phần vết đã ghi, tiếp tục ghi lượt mới.');
+        rec = new TrackRecorder(f.t);
+        rec.push(f);
+      }
+      return;
+    }
+    if (f.t - liveSavedAt > 30_000) {
+      liveSavedAt = f.t;
+      saveLive();
+    }
+    if (showBox.checked && f.t - drawnAt > 3000) {
+      drawnAt = f.t;
+      ctx.setTrack(rec.segments());
+    }
+  }
+  function shareText(name: string, text: string, type: string): void {
+    const file = new File([text], name, { type });
+    if (navigator.canShare?.({ files: [file] })) {
+      navigator.share({ files: [file], title: 'Vết tuần tra' }).catch((e) => {
+        if ((e as Error).name !== 'AbortError') download(name, text, type);
+      });
+      return;
+    }
+    download(name, text, type);
+  }
+  function renderTracks(): void {
+    const mins = rec ? Math.round((rec.lastT() - rec.start) / 60_000) : 0;
+    $('track-live').textContent = rec
+      ? `Đang ghi vết lượt này: ${fmtKm(rec.distM())} · ${mins} phút.`
+      : patrolOn
+        ? 'Vết sẽ được ghi khi anh bấm “Bắt đầu lái xe”.'
+        : tracks.length
+          ? `${tracks.length} lượt đã lưu. Bật tuần tra để ghi lượt mới.`
+          : 'Chưa có vết. Bật chế độ tuần tra và lái xe để ghi đường đã chạy.';
+    $('track-list').replaceChildren(
+      ...tracks.map((tr) => {
+        const li = document.createElement('li');
+        li.className = 'off-row';
+        const d = document.createElement('div');
+        d.className = 'off-name';
+        d.textContent = trackLabel(tr);
+        const mk = (label: string, aria: string, fn: () => void) => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'del';
+          b.textContent = label;
+          b.setAttribute('aria-label', `${aria} ${fmtVnTime(tr.start)}`);
+          b.addEventListener('click', fn);
+          return b;
+        };
+        const view = mk('Xem', 'Xem vết lượt', () => {
+          const done = new Set([...tr.marks.map((m) => m.code), ...records.map((r) => r.code)]);
+          void ctx.showTrack({
+            label: trackLabel(tr),
+            segs: tr.segs,
+            marks: [
+              ...passedUnmarked(poles, tr, done).map((p) => ({ lat: p.lat, lng: p.lng, kind: 'chua', name: p.code })),
+              ...tr.marks.map((m) => ({ lat: m.lat, lng: m.lng, kind: m.status, name: m.code })),
+            ],
+          });
+        });
+        const kml = mk('KML', 'Tải KML lượt', () => {
+          const done = new Set([...tr.marks.map((m) => m.code), ...records.map((r) => r.code)]);
+          shareText(`${trackFileBase(tr)}.kml`, trackKml(tr, passedUnmarked(poles, tr, done)), 'application/vnd.google-earth.kml+xml');
+        });
+        const gpx = mk('GPX', 'Tải GPX lượt', () => shareText(`${trackFileBase(tr)}.gpx`, trackGpx(tr), 'application/gpx+xml'));
+        const del = mk('Xoá', 'Xoá vết lượt', () => {
+          const before = tracks;
+          tracks = tracks.filter((x) => x.id !== tr.id);
+          saveTracks();
+          renderTracks();
+          ctx.toast('Đã xoá vết lượt tuần tra.', () => {
+            tracks = before;
+            saveTracks();
+            renderTracks();
+          }, 'Hoàn tác', 6000);
+        });
+        li.append(d, view, kml, gpx, del);
+        return li;
+      }),
+    );
+  }
+  renderTracks();
 
   /* ===== 10. QR trụ đèn ===== */
   const QR_BATCH = 200; // mỗi file in tối đa 200 mã (5.000 mã một lúc làm treo trình duyệt)
@@ -669,6 +831,7 @@ export function setupFeatures2(ctx: Ctx2) {
       void refreshWeather(f);
       void pingShare(f, v);
       renderPatrol(f);
+      trackSample(f);
     },
     onStop(): void {
       stopShare();
@@ -680,6 +843,8 @@ export function setupFeatures2(ctx: Ctx2) {
       clearSign();
       tracker.reset();
       current = null;
+      finishTrack();
+      renderTracks();
       $('patrol-box').hidden = true;
       chip('weather', '');
       chip('sig', '');

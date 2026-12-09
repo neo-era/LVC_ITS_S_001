@@ -127,6 +127,9 @@ let lastMapAlertsAt = 0;
 const isDark = (): boolean =>
   settings.theme === 'dark' || (settings.theme === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
 
+/** Vết tuần tra đang vẽ (giữ lại để vẽ khi bản đồ mới được tạo). */
+let patrolTrackSegs: { lat: number; lng: number }[][] = [];
+
 async function ensureMap(lat: number, lng: number): Promise<void> {
   if (mapView || mapStarting) return;
   mapStarting = true;
@@ -145,6 +148,7 @@ async function ensureMap(lat: number, lng: number): Promise<void> {
     };
     await mv.init({ lat, lng });
     mapView = mv;
+    mv.setTrack(patrolTrackSegs);
     applyMapPadding();
     mapbox.classList.add('live');
   } catch {
@@ -1540,6 +1544,34 @@ const features2 = setupFeatures2({
   showDialog: (id) => {
     settingsDlg.close();
     ($(id) as HTMLDialogElement).showModal();
+  },
+  setTrack: (segs) => {
+    patrolTrackSegs = segs;
+    mapView?.setTrack(segs);
+  },
+  showTrack: async (tr) => {
+    const first = tr.segs.find((x) => x.length)?.[0];
+    if (!first) return;
+    const dlg = $('track-view') as HTMLDialogElement;
+    $('track-view-sub').textContent = tr.label;
+    dlg.showModal();
+    const box = $('track-map');
+    box.replaceChildren();
+    const mv = new MapView(box, isDark(), offline);
+    const close = () => dlg.close();
+    $('btn-track-back').onclick = close;
+    dlg.onclose = () => mv.destroy();
+    try {
+      await mv.init(first);
+    } catch {
+      box.textContent = 'Không tải được bản đồ.';
+      return;
+    }
+    if (!dlg.open) return mv.destroy();
+    mv.hideCar();
+    mv.setTrack(tr.segs);
+    mv.setTrackMarks(tr.marks);
+    mv.fitRoutes(tr.segs, { top: 40, left: 30, right: 30, bottom: 40 });
   },
 });
 /* ---------- Góp ý & đánh giá gửi người phát triển ---------- */
