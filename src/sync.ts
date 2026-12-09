@@ -17,7 +17,7 @@ export const insertUrl = (): string => `${SUPABASE_URL}/rest/v1/${TABLE}?on_conf
 export function approvedUrl(offset: number, limit: number): string {
   const u = new URL(`${SUPABASE_URL}/rest/v1/${TABLE}`);
   u.searchParams.set('select', 'id,type,lat,lng,dir');
-  u.searchParams.set('status', 'eq.duyet');
+  // không lọc theo status: khoá công khai không được đọc cột này (lọc sẽ bị từ chối, HTTP 401). RLS chỉ trả dấu 'duyet'.
   u.searchParams.set('order', 'id');
   u.searchParams.set('offset', String(offset));
   u.searchParams.set('limit', String(limit));

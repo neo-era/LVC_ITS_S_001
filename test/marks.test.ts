@@ -107,7 +107,9 @@ describe('đồng bộ Supabase', () => {
     expect(insertUrl()).toBe(`${SUPABASE_URL}/rest/v1/lat_camera_marks?on_conflict=id`);
     const u = new URL(approvedUrl(1000, 500));
     expect(u.pathname).toBe('/rest/v1/lat_camera_marks');
-    expect(u.searchParams.get('status')).toBe('eq.duyet');
+    // khoá công khai không có quyền đọc cột status → lọc theo status bị từ chối (HTTP 401); RLS đã chỉ trả dấu 'duyet'
+    expect(u.searchParams.has('status')).toBe(false);
+    expect(u.searchParams.get('select')).toBe('id,type,lat,lng,dir');
     expect(u.searchParams.get('offset')).toBe('1000');
     expect(u.searchParams.get('limit')).toBe('500');
     expect(u.searchParams.get('select')).toBe('id,type,lat,lng,dir');
