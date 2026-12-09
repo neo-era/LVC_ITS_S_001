@@ -448,43 +448,53 @@ export function setupFeatures2(ctx: Ctx2) {
       return p ? [{ code: r.code, status: r.status, t: r.t, lat: p.lat, lng: p.lng }] : [];
     });
   }
-  /** Lưu danh sách lượt; đầy bộ nhớ thì bỏ dần lượt cũ nhất. */
-  function saveTracks(): void {
+  /** Lưu danh sách lượt; đầy bộ nhớ thì bỏ dần lượt cũ nhất (giữ lượt mới nhất). Trả false nếu không lưu được. */
+  function saveTracks(): boolean {
     let dropped = 0;
     while (!ctx.lsSet(TRACKS, encodeTracks(tracks))) {
-      if (tracks.length <= 1) return ctx.toast('Bộ nhớ máy đầy: chưa lưu được vết tuần tra. Hãy xuất KML/GPX ngay.');
+      if (tracks.length <= 1) {
+        ctx.toast('Bộ nhớ máy đầy: chưa lưu được vết tuần tra. Hãy xuất KML/GPX ngay.', undefined, undefined, 8000);
+        return false;
+      }
       tracks = tracks.slice(0, -1);
       dropped++;
     }
     if (dropped) ctx.toast(`Bộ nhớ máy gần đầy: đã bỏ ${dropped} lượt vết cũ nhất.`);
+    return true;
   }
+  let liveWarned = false;
+  /** Lưu lượt đang ghi (dạng gọn) phòng app bị đóng. */
   function saveLive(): void {
-    if (rec) ctx.lsSet(TRACK_LIVE, JSON.stringify(rec.snapshot()));
+    const text = rec?.liveText();
+    if (!text) return;
+    if (ctx.lsSet(TRACK_LIVE, text)) return;
+    if (!liveWarned) {
+      liveWarned = true;
+      ctx.toast('Bộ nhớ máy đầy: vết tuần tra đang ghi có thể mất nếu app bị đóng. Hãy xoá bớt lượt cũ hoặc xuất KML/GPX.', undefined, undefined, 8000);
+    }
   }
-  /** Kết thúc lượt đang ghi và lưu vào danh sách. */
+  // app chuyển nền / bị đóng: lưu ngay phần vết đang ghi
+  document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && saveLive());
+  window.addEventListener('pagehide', saveLive);
+  /** Kết thúc lượt đang ghi và lưu vào danh sách. Chỉ xoá bản lượt dở sau khi đã lưu được. */
   function finishTrack(end = Date.now(), quiet = false): void {
     const r = rec;
     rec = null;
-    ctx.lsSet(TRACK_LIVE, '');
     ctx.setTrack([]);
-    if (!r) return;
+    if (!r) return void ctx.lsSet(TRACK_LIVE, '');
     const tr = r.finish(end, trackMarks());
-    if (!tr) return;
+    if (!tr) return void ctx.lsSet(TRACK_LIVE, '');
     tracks = addTrack(tracks, tr);
-    saveTracks();
+    if (!saveTracks()) return; // giữ bản lượt dở trên máy để lần sau lưu lại
+    ctx.lsSet(TRACK_LIVE, '');
     if (!quiet) ctx.toast(`Đã lưu vết tuần tra: ${fmtKm(tr.distM)}, ${tr.marks.length} trụ.`);
   }
   // app bị đóng giữa lượt (hết pin, hệ điều hành tắt): lưu lượt dở dang ngay khi mở lại
   {
-    let live: TrackRecorder | null = null;
-    try {
-      live = TrackRecorder.restore(JSON.parse(ctx.lsGet(TRACK_LIVE) || 'null'));
-    } catch {
-      live = null;
-    }
+    const live = TrackRecorder.fromLive(ctx.lsGet(TRACK_LIVE));
     if (live) {
       rec = live;
-      const lastMark = Math.max(0, ...records.map((r) => r.t).filter((t) => t >= live!.start));
+      const lastMark = Math.max(0, ...records.map((r) => r.t).filter((t) => t >= live.start));
       finishTrack(Math.max(live.lastT(), lastMark), true);
     } else ctx.lsSet(TRACK_LIVE, '');
   }
@@ -505,7 +515,8 @@ export function setupFeatures2(ctx: Ctx2) {
       liveSavedAt = f.t;
       saveLive();
     }
-    if (showBox.checked && f.t - drawnAt > 3000) {
+    // lượt dài: vẽ thưa hơn cho đỡ tốn pin
+    if (showBox.checked && f.t - drawnAt > (rec.pointCount() > 5000 ? 10_000 : 3000)) {
       drawnAt = f.t;
       ctx.setTrack(rec.segments());
     }
@@ -525,7 +536,11 @@ export function setupFeatures2(ctx: Ctx2) {
     $('track-live').textContent = rec
       ? `Đang ghi vết lượt này: ${fmtKm(rec.distM())} · ${mins} phút.`
       : patrolOn
-        ? 'Vết sẽ được ghi khi anh bấm “Bắt đầu lái xe”.'
+        ? ctx.mode() === 'gps'
+          ? 'Đang chờ tín hiệu GPS tốt để ghi vết.'
+          : ctx.mode() === 'sim'
+            ? 'Đang chạy mô phỏng: không ghi vết.'
+            : 'Vết sẽ được ghi khi anh bấm “Bắt đầu lái xe”.'
         : tracks.length
           ? `${tracks.length} lượt đã lưu. Bật tuần tra để ghi lượt mới.`
           : 'Chưa có vết. Bật chế độ tuần tra và lái xe để ghi đường đã chạy.';
@@ -546,7 +561,7 @@ export function setupFeatures2(ctx: Ctx2) {
           return b;
         };
         const view = mk('Xem', 'Xem vết lượt', () => {
-          const done = new Set([...tr.marks.map((m) => m.code), ...records.map((r) => r.code)]);
+          const done = new Set(tr.marks.map((m) => m.code));
           void ctx.showTrack({
             label: trackLabel(tr),
             segs: tr.segs,
@@ -557,17 +572,16 @@ export function setupFeatures2(ctx: Ctx2) {
           });
         });
         const kml = mk('KML', 'Tải KML lượt', () => {
-          const done = new Set([...tr.marks.map((m) => m.code), ...records.map((r) => r.code)]);
+          const done = new Set(tr.marks.map((m) => m.code));
           shareText(`${trackFileBase(tr)}.kml`, trackKml(tr, passedUnmarked(poles, tr, done)), 'application/vnd.google-earth.kml+xml');
         });
         const gpx = mk('GPX', 'Tải GPX lượt', () => shareText(`${trackFileBase(tr)}.gpx`, trackGpx(tr), 'application/gpx+xml'));
         const del = mk('Xoá', 'Xoá vết lượt', () => {
-          const before = tracks;
           tracks = tracks.filter((x) => x.id !== tr.id);
           saveTracks();
           renderTracks();
           ctx.toast('Đã xoá vết lượt tuần tra.', () => {
-            tracks = before;
+            tracks = addTrack(tracks, tr);
             saveTracks();
             renderTracks();
           }, 'Hoàn tác', 6000);

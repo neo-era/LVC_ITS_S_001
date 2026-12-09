@@ -44,6 +44,8 @@ export class TrackRecorder {
   private n = 0;
   private last: TrackPoint | null = null;
   private isFull = false;
+  /** Số điểm liên tiếp bị loại vì "nhảy" — nhiều quá thì chính điểm trước mới là điểm sai. */
+  private jumps = 0;
 
   constructor(
     readonly start: number,
@@ -68,12 +70,25 @@ export class TrackRecorder {
         this.segs.push([p]);
       } else {
         const d = haversine(last, p);
-        if (d / (dtMs / 1000) > MAX_MPS) return false;
+        if (d / (dtMs / 1000) > MAX_MPS) {
+          if (++this.jumps < 5) return false;
+          // 5 điểm liền không khớp điểm trước: điểm trước sai (thường là điểm GPS đầu tiên) → bỏ nó / sang đoạn mới
+          this.jumps = 0;
+          const seg = this.segs[this.segs.length - 1];
+          if (seg.length === 1) seg[0] = p;
+          else {
+            this.segs.push([p]);
+            this.n++;
+          }
+          this.last = p;
+          return true;
+        }
         if (d < MIN_STEP_M) return false;
         this.dist += d;
         this.segs[this.segs.length - 1].push(p);
       }
     }
+    this.jumps = 0;
     this.last = p;
     this.n++;
     return true;
@@ -115,6 +130,25 @@ export class TrackRecorder {
     }
     r.dist = o.dist;
     r.last = r.segs.at(-1)?.at(-1) ?? null;
+    return r;
+  }
+
+  /** Lượt đang ghi ở dạng gọn (để lưu phòng app bị đóng); null khi chưa có điểm. */
+  liveText(): string | null {
+    if (!this.n) return null;
+    return encodeTracks([{ id: `p${this.start.toString(36)}`, start: this.start, end: this.lastT(), distM: this.dist, segs: this.segs, marks: [] }]);
+  }
+
+  /** Dựng lại từ liveText(). */
+  static fromLive(text: string | null, max = MAX_POINTS): TrackRecorder | null {
+    const tr = decodeTracks(text)[0];
+    if (!tr) return null;
+    const r = new TrackRecorder(tr.start, max);
+    r.segs = tr.segs.filter((x) => x.length);
+    r.n = r.segs.reduce((a, x) => a + x.length, 0);
+    if (!r.n) return null;
+    r.dist = tr.distM;
+    r.last = r.segs.at(-1)!.at(-1)!;
     return r;
   }
 
@@ -215,7 +249,8 @@ export function trackLabel(tr: PatrolTrack): string {
   return `${fmtVnTime(tr.start)}–${endHm} · ${fmtKm(tr.distM)} · ${tr.marks.length} trụ${bad ? ` (${bad} tắt/hư)` : ''}`;
 }
 
-const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+// eslint-disable-next-line no-control-regex
+const esc = (s: string) => s.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const c6 = (x: number) => x.toFixed(6);
 
 /** Tên tệp gọn theo giờ bắt đầu, vd tuan-tra-2026-12-09-0800. */

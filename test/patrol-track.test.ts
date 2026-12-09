@@ -76,6 +76,30 @@ describe('TrackRecorder', () => {
     expect(TrackRecorder.restore(null)).toBeNull();
   });
 
+  it('QA: điểm GPS đầu tiên nhảy sai thì bỏ nó, không loại cả lượt và không cộng km giả', () => {
+    const r = new TrackRecorder(T0);
+    r.push({ ...fix(0), lat: LAT + 0.03 }); // lệch ~3,3 km
+    for (let i = 1; i <= 40; i++) r.push(fix(i));
+    expect(r.pointCount()).toBeGreaterThan(30);
+    expect(r.distM()).toBeLessThan(500);
+    expect(r.segments().flat().every((p) => p.lat < LAT + 0.01)).toBe(true);
+  });
+
+  it('QA: lưu lượt dở dạng gọn, dựng lại đủ điểm', () => {
+    const r = new TrackRecorder(T0);
+    for (let i = 0; i < 30_00; i++) r.push(fix(i));
+    const text = r.liveText()!;
+    expect(text.length).toBeLessThan(JSON.stringify(r.snapshot()).length / 3);
+    const back = TrackRecorder.fromLive(text)!;
+    expect(back.pointCount()).toBe(r.pointCount());
+    expect(Math.round(back.distM())).toBe(Math.round(r.distM()));
+    back.push(fix(3000));
+    expect(back.pointCount()).toBe(r.pointCount() + 1);
+    expect(TrackRecorder.fromLive('')).toBeNull();
+    expect(TrackRecorder.fromLive('hỏng')).toBeNull();
+    expect(new TrackRecorder(T0).liveText()).toBeNull();
+  });
+
   it('giới hạn số điểm để không tràn bộ nhớ máy', () => {
     const r = new TrackRecorder(T0, 50);
     for (let i = 0; i < 80; i++) r.push(fix(i));
@@ -147,6 +171,8 @@ describe('xuất file', () => {
     expect(k).toContain(`${LNG.toFixed(6)},${LAT.toFixed(6)}`);
     expect(k).toContain('T&lt;02&gt;&amp;');
     expect(k).not.toContain('T<02>&');
+    const bad = trackKml({ ...sample(), marks: [{ code: 'X\u0001Y', status: 'tat', t: T0, lat: LAT, lng: LNG }] });
+    expect(bad).toContain('<name>XY</name>');
     expect(k).toContain('Đèn tắt');
     expect(k).toContain('Chưa ghi');
     expect(k).toContain('BO');

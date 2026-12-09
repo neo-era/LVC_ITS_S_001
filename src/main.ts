@@ -127,6 +127,9 @@ let lastMapAlertsAt = 0;
 const isDark = (): boolean =>
   settings.theme === 'dark' || (settings.theme === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
 
+/** Bản đồ của hộp xem lại vết (mỗi lần mở một bản; lần mở sau huỷ bản trước). */
+let trackViewMap: MapView | null = null;
+let trackViewGen = 0;
 /** Vết tuần tra đang vẽ (giữ lại để vẽ khi bản đồ mới được tạo). */
 let patrolTrackSegs: { lat: number; lng: number }[][] = [];
 
@@ -1553,25 +1556,38 @@ const features2 = setupFeatures2({
     const first = tr.segs.find((x) => x.length)?.[0];
     if (!first) return;
     const dlg = $('track-view') as HTMLDialogElement;
+    const my = ++trackViewGen;
+    trackViewMap?.destroy();
+    trackViewMap = null;
     $('track-view-sub').textContent = tr.label;
-    dlg.showModal();
+    if (!dlg.open) dlg.showModal();
     const box = $('track-map');
     box.replaceChildren();
     const mv = new MapView(box, isDark(), offline);
-    const close = () => dlg.close();
-    $('btn-track-back').onclick = close;
-    dlg.onclose = () => mv.destroy();
+    trackViewMap = mv;
+    $('btn-track-back').onclick = () => dlg.close();
+    dlg.onclose = () => {
+      trackViewGen++;
+      trackViewMap?.destroy();
+      trackViewMap = null;
+    };
     try {
       await mv.init(first);
     } catch {
-      box.textContent = 'Không tải được bản đồ.';
+      if (my === trackViewGen) box.textContent = 'Không tải được bản đồ.';
+      mv.destroy();
       return;
     }
-    if (!dlg.open) return mv.destroy();
+    // đã đóng hộp hoặc đã mở lượt khác trong lúc chờ bản đồ
+    if (my !== trackViewGen || !dlg.open) return mv.destroy();
     mv.hideCar();
     mv.setTrack(tr.segs);
     mv.setTrackMarks(tr.marks);
-    mv.fitRoutes(tr.segs, { top: 40, left: 30, right: 30, bottom: 40 });
+    const fit = () => mv.fitRoutes(tr.segs, { top: 40, left: 30, right: 30, bottom: 40 });
+    fit();
+    // xoay máy: căn lại khung vết
+    const onResize = () => (my === trackViewGen ? setTimeout(fit, 150) : window.removeEventListener('resize', onResize));
+    window.addEventListener('resize', onResize);
   },
 });
 /* ---------- Góp ý & đánh giá gửi người phát triển ---------- */

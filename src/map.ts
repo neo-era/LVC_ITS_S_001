@@ -23,6 +23,8 @@ export class MapView {
   private dark: boolean;
   private follow = true;
   private triedFallback = false;
+  private destroyed = false;
+  private ro: ResizeObserver | null = null;
   private alerts: AlertPoint[] = [];
   private routePts: { lat: number; lng: number }[] = [];
   private last: { lat: number; lng: number; heading: number | null; kmh: number | null } | null = null;
@@ -73,9 +75,16 @@ export class MapView {
     return st;
   }
 
+  private async styleOrStop(): Promise<unknown> {
+    const st = await this.styleFor(this.dark);
+    if (this.destroyed) throw new Error('destroyed');
+    return st;
+  }
+
   async init(center: { lat: number; lng: number }): Promise<void> {
     const ml = (await import('maplibre-gl')).default as unknown as MapLibre;
     await import('maplibre-gl/dist/maplibre-gl.css');
+    if (this.destroyed) throw new Error('destroyed');
     this.ml = ml;
     if (this.offline && !MapView.registered) {
       registerLatmap(ml, this.offline);
@@ -84,7 +93,7 @@ export class MapView {
     const map = new ml.Map({
       container: this.container,
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      style: (await this.styleFor(this.dark)) as any,
+      style: (await this.styleOrStop()) as any,
       center: [center.lng, center.lat],
       zoom: 16,
       attributionControl: { compact: true },
@@ -111,7 +120,8 @@ export class MapView {
         map.setStyle(STYLE_URLS.fallback);
       }
     });
-    new ResizeObserver(() => map.resize()).observe(this.container);
+    this.ro = new ResizeObserver(() => map.resize());
+    this.ro.observe(this.container);
     map.on('style.load', () => this.ensureLayers());
     // chạm chấm camera → hỏi xem/xoá (vùng chạm rộng hơn chấm cho dễ bấm khi trên xe)
     map.on('click', (e) => {
@@ -426,7 +436,14 @@ export class MapView {
     }
   }
 
+  /** Huỷ bản đồ (gọi được cả khi init còn đang chạy: init sẽ dừng và báo lỗi). */
   destroy(): void {
+    this.destroyed = true;
+    this.clearAutoFollow();
+    this.ro?.disconnect();
+    this.ro = null;
+    this.marker?.remove();
+    this.marker = null;
     this.map?.remove();
     this.map = null;
   }
