@@ -484,6 +484,8 @@ export function setupFeatures2(ctx: Ctx2) {
     if (!r) return void ctx.lsSet(TRACK_LIVE, '');
     const tr = r.finish(end, trackMarks());
     if (!tr) return void ctx.lsSet(TRACK_LIVE, '');
+    // trụ đi qua mà chưa có kết quả (kể cả kết quả ghi từ trước lượt) — chốt ngay để không lệch khi sau này xoá kết quả / nạp lại danh sách
+    tr.missed = passedUnmarked(poles, tr, checked()).map((p) => ({ code: p.code, lat: p.lat, lng: p.lng, ...(p.route ? { route: p.route } : {}) }));
     tracks = addTrack(tracks, tr);
     if (!saveTracks()) return; // giữ bản lượt dở trên máy để lần sau lưu lại
     ctx.lsSet(TRACK_LIVE, '');
@@ -511,7 +513,8 @@ export function setupFeatures2(ctx: Ctx2) {
       }
       return;
     }
-    if (f.t - liveSavedAt > 30_000) {
+    // lưu lượt dở: mỗi 30 s và mỗi 25 điểm (đầu lượt cũng có bản lưu sớm)
+    if (f.t - liveSavedAt > 30_000 || rec.pointCount() % 25 === 0) {
       liveSavedAt = f.t;
       saveLive();
     }
@@ -561,19 +564,17 @@ export function setupFeatures2(ctx: Ctx2) {
           return b;
         };
         const view = mk('Xem', 'Xem vết lượt', () => {
-          const done = new Set(tr.marks.map((m) => m.code));
           void ctx.showTrack({
             label: trackLabel(tr),
             segs: tr.segs,
             marks: [
-              ...passedUnmarked(poles, tr, done).map((p) => ({ lat: p.lat, lng: p.lng, kind: 'chua', name: p.code })),
+              ...tr.missed.map((p) => ({ lat: p.lat, lng: p.lng, kind: 'chua', name: p.code })),
               ...tr.marks.map((m) => ({ lat: m.lat, lng: m.lng, kind: m.status, name: m.code })),
             ],
           });
         });
         const kml = mk('KML', 'Tải KML lượt', () => {
-          const done = new Set(tr.marks.map((m) => m.code));
-          shareText(`${trackFileBase(tr)}.kml`, trackKml(tr, passedUnmarked(poles, tr, done)), 'application/vnd.google-earth.kml+xml');
+          shareText(`${trackFileBase(tr)}.kml`, trackKml(tr), 'application/vnd.google-earth.kml+xml');
         });
         const gpx = mk('GPX', 'Tải GPX lượt', () => shareText(`${trackFileBase(tr)}.gpx`, trackGpx(tr), 'application/gpx+xml'));
         const del = mk('Xoá', 'Xoá vết lượt', () => {

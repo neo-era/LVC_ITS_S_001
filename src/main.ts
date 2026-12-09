@@ -130,6 +130,7 @@ const isDark = (): boolean =>
 /** Bản đồ của hộp xem lại vết (mỗi lần mở một bản; lần mở sau huỷ bản trước). */
 let trackViewMap: MapView | null = null;
 let trackViewGen = 0;
+let trackViewResize: (() => void) | null = null;
 /** Vết tuần tra đang vẽ (giữ lại để vẽ khi bản đồ mới được tạo). */
 let patrolTrackSegs: { lat: number; lng: number }[][] = [];
 
@@ -1566,10 +1567,16 @@ const features2 = setupFeatures2({
     const mv = new MapView(box, isDark(), offline);
     trackViewMap = mv;
     $('btn-track-back').onclick = () => dlg.close();
+    const dropResize = () => {
+      if (trackViewResize) window.removeEventListener('resize', trackViewResize);
+      trackViewResize = null;
+    };
+    dropResize();
     dlg.onclose = () => {
       trackViewGen++;
       trackViewMap?.destroy();
       trackViewMap = null;
+      dropResize();
     };
     try {
       await mv.init(first);
@@ -1586,8 +1593,8 @@ const features2 = setupFeatures2({
     const fit = () => mv.fitRoutes(tr.segs, { top: 40, left: 30, right: 30, bottom: 40 });
     fit();
     // xoay máy: căn lại khung vết
-    const onResize = () => (my === trackViewGen ? setTimeout(fit, 150) : window.removeEventListener('resize', onResize));
-    window.addEventListener('resize', onResize);
+    trackViewResize = () => void setTimeout(() => my === trackViewGen && fit(), 150);
+    window.addEventListener('resize', trackViewResize);
   },
 });
 /* ---------- Góp ý & đánh giá gửi người phát triển ---------- */

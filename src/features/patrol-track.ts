@@ -23,6 +23,8 @@ export interface PatrolTrack {
   /** Các đoạn liền mạch; mất GPS lâu thì sang đoạn mới (không nối thẳng qua khoảng trống). */
   segs: TrackPoint[][];
   marks: TrackMark[];
+  /** Trụ đi qua (≤ 25 m) mà chưa có kết quả, chốt lúc kết thúc lượt (theo các trụ đã kiểm khi đó). */
+  missed: { code: string; lat: number; lng: number; route?: string }[];
 }
 
 /** Sai số GPS tối đa để ghi điểm (m). */
@@ -46,6 +48,7 @@ export class TrackRecorder {
   private isFull = false;
   /** Số điểm liên tiếp bị loại vì "nhảy" — nhiều quá thì chính điểm trước mới là điểm sai. */
   private jumps = 0;
+  private seen: TrackPoint | null = null;
 
   constructor(
     readonly start: number,
@@ -61,19 +64,22 @@ export class TrackRecorder {
     }
     const p: TrackPoint = { lat: f.lat, lng: f.lng, t: f.t };
     const last = this.last;
-    if (!last) {
+    // `seen`: mẫu tốt gần nhất (kể cả mẫu không ghi vì đứng yên) — kiểm tốc độ/khoảng trống so với nó,
+    // để đứng yên lâu không làm khoảng thời gian phình ra và cho điểm nhảy lọt qua.
+    const seen = this.seen ?? last;
+    if (!last || !seen) {
       this.segs.push([p]);
     } else {
-      const dtMs = p.t - last.t;
+      const dtMs = p.t - seen.t;
       if (dtMs <= 0) return false;
       if (dtMs > GAP_MS) {
         this.segs.push([p]);
       } else {
-        const d = haversine(last, p);
-        if (d / (dtMs / 1000) > MAX_MPS) {
+        if (haversine(seen, p) / (dtMs / 1000) > MAX_MPS) {
           if (++this.jumps < 5) return false;
           // 5 điểm liền không khớp điểm trước: điểm trước sai (thường là điểm GPS đầu tiên) → bỏ nó / sang đoạn mới
           this.jumps = 0;
+          this.seen = p;
           const seg = this.segs[this.segs.length - 1];
           if (seg.length === 1) seg[0] = p;
           else {
@@ -83,12 +89,16 @@ export class TrackRecorder {
           this.last = p;
           return true;
         }
+        this.jumps = 0;
+        this.seen = p;
+        const d = haversine(last, p);
         if (d < MIN_STEP_M) return false;
         this.dist += d;
         this.segs[this.segs.length - 1].push(p);
       }
     }
     this.jumps = 0;
+    this.seen = p;
     this.last = p;
     this.n++;
     return true;
@@ -136,7 +146,7 @@ export class TrackRecorder {
   /** Lượt đang ghi ở dạng gọn (để lưu phòng app bị đóng); null khi chưa có điểm. */
   liveText(): string | null {
     if (!this.n) return null;
-    return encodeTracks([{ id: `p${this.start.toString(36)}`, start: this.start, end: this.lastT(), distM: this.dist, segs: this.segs, marks: [] }]);
+    return encodeTracks([{ id: `p${this.start.toString(36)}`, start: this.start, end: this.lastT(), distM: this.dist, segs: this.segs, marks: [], missed: [] }]);
   }
 
   /** Dựng lại từ liveText(). */
@@ -162,6 +172,7 @@ export class TrackRecorder {
       distM: this.dist,
       segs: this.segs.map((s) => s.slice()),
       marks: marks.filter((m) => m.t >= this.start && m.t <= end).map((m) => ({ ...m })),
+      missed: [],
     };
   }
 }
@@ -191,6 +202,7 @@ export function encodeTracks(list: PatrolTrack[]): string {
         return out;
       }),
       m: tr.marks.map((m) => [m.code, m.status, Math.round((m.t - tr.start) / 1000), Math.round(m.lat * E5), Math.round(m.lng * E5)]),
+      x: tr.missed.map((p) => (p.route ? [p.code, Math.round(p.lat * E5), Math.round(p.lng * E5), p.route] : [p.code, Math.round(p.lat * E5), Math.round(p.lng * E5)])),
     })),
   );
 }
@@ -230,7 +242,12 @@ export function decodeTracks(text: string | null): PatrolTrack[] {
       if (!Array.isArray(m) || typeof m[0] !== 'string' || !STATUSES.includes(m[1]) || !fin(m[2]) || !fin(m[3]) || !fin(m[4])) continue;
       marks.push({ code: m[0], status: m[1], t: start + m[2] * 1000, lat: m[3] / E5, lng: m[4] / E5 });
     }
-    out.push({ id: o.id, start, end: o.e, distM: o.d, segs, marks });
+    const missed: PatrolTrack['missed'] = [];
+    for (const x of Array.isArray(o.x) ? o.x : []) {
+      if (!Array.isArray(x) || typeof x[0] !== 'string' || !fin(x[1]) || !fin(x[2])) continue;
+      missed.push({ code: x[0], lat: x[1] / E5, lng: x[2] / E5, ...(typeof x[3] === 'string' ? { route: x[3] } : {}) });
+    }
+    out.push({ id: o.id, start, end: o.e, distM: o.d, segs, marks, missed });
   }
   return out;
 }
@@ -267,7 +284,7 @@ const KML_ICON: Record<PoleStatus | 'chua', [string, string]> = {
 };
 
 /** KML mở được bằng Google Earth, Google My Maps; `missed` = trụ đi qua mà chưa ghi (màu vàng). */
-export function trackKml(tr: PatrolTrack, missed: Pole[] = []): string {
+export function trackKml(tr: PatrolTrack, missed: Pole[] = tr.missed): string {
   const title = `Vết tuần tra ${fmtVnTime(tr.start)}`;
   const styles = (Object.keys(KML_ICON) as (keyof typeof KML_ICON)[])
     .map(

@@ -100,6 +100,17 @@ describe('TrackRecorder', () => {
     expect(new TrackRecorder(T0).liveText()).toBeNull();
   });
 
+  it('QA v2: đứng yên lâu với điểm nhiễu lẻ tẻ không tạo gai, không cộng km ảo', () => {
+    const r = new TrackRecorder(T0);
+    for (let i = 0; i < 90; i++) {
+      const t = T0 + i * 1000;
+      const jump = i > 30 && i % 12 === 0; // 5 điểm nhảy ~1,5 km, cách nhau 12 s
+      r.push({ t, lat: LAT + (jump ? 0.0135 : (i % 3) * 0.00001), lng: LNG, speed: 0, accuracy: 10 });
+    }
+    expect(r.distM()).toBeLessThan(30);
+    expect(r.segments().flat().every((p) => p.lat < LAT + 0.001)).toBe(true);
+  });
+
   it('giới hạn số điểm để không tràn bộ nhớ máy', () => {
     const r = new TrackRecorder(T0, 50);
     for (let i = 0; i < 80; i++) r.push(fix(i));
@@ -146,6 +157,12 @@ describe('lưu danh sách lượt', () => {
       expect(Math.abs(a[i].t - c[i].t)).toBeLessThan(1000);
     }
     expect(Math.round(b.distM)).toBe(Math.round(tr.distM));
+    const withMissed = { ...tr, missed: [{ code: 'M1', lat: LAT, lng: LNG, route: 'Lê Lợi' }] };
+    expect(decodeTracks(encodeTracks([withMissed]))[0].missed).toEqual([{ code: 'M1', lat: expect.closeTo(LAT, 5), lng: expect.closeTo(LNG, 5), route: 'Lê Lợi' }]);
+    // bản lưu cũ chưa có trường x
+    const old = JSON.parse(encodeTracks([tr]));
+    delete old[0].x;
+    expect(decodeTracks(JSON.stringify(old))[0].missed).toEqual([]);
   });
 
   it('dữ liệu hỏng không làm sập app', () => {
@@ -165,7 +182,7 @@ describe('lưu danh sách lượt', () => {
 
 describe('xuất file', () => {
   it('KML: có đường đi, trụ theo trạng thái, ký tự đặc biệt được thoát', () => {
-    const k = trackKml(sample(), [{ code: 'BO', lat: LAT + 0.001, lng: LNG }]);
+    const k = trackKml({ ...sample(), missed: [{ code: 'BO', lat: LAT + 0.001, lng: LNG }] });
     expect(k).toMatch(/^<\?xml version="1.0" encoding="UTF-8"\?>/);
     expect(k).toContain('<LineString>');
     expect(k).toContain(`${LNG.toFixed(6)},${LAT.toFixed(6)}`);
