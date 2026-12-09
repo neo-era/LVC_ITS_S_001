@@ -35,10 +35,11 @@ function isMark(m: unknown): m is AdminMark {
 }
 
 /** Đọc kết quả RPC: { rows } | { n } | { error }. */
-export function parseAdmin(j: unknown): { rows: AdminMark[] } | { n: number } | { error: string } {
-  const o = j as { rows?: unknown; n?: unknown; error?: unknown } | null;
+export function parseAdmin(j: unknown): { rows: AdminMark[] } | { n: number } | { token: string } | { error: string } {
+  const o = j as { rows?: unknown; n?: unknown; error?: unknown; token?: unknown } | null;
   if (!o || typeof o !== 'object') return { error: 'du_lieu' };
   if (typeof o.error === 'string') return { error: o.error };
+  if (typeof o.token === 'string' && /^[0-9a-f]{64}$/.test(o.token)) return { token: o.token };
   if (Array.isArray(o.rows)) return { rows: o.rows.filter(isMark) };
   if (fin(o.n)) return { n: o.n };
   return { error: 'du_lieu' };
@@ -80,10 +81,10 @@ export function errorText(code: string): string {
   switch (code) {
     case 'sai':
       return 'Sai mật khẩu quản trị.';
-    case 'tam_khoa':
-      return 'Sai mật khẩu quá nhiều lần — tạm khoá, thử lại sau 15 phút.';
+    case 'phien':
+      return 'Phiên đăng nhập đã hết hạn (8 giờ). Nhập lại mật khẩu.';
     case 'chua_dat_mat_khau':
-      return 'Máy chủ chưa đặt mật khẩu quản trị (chạy lệnh đặt mật khẩu trong file SQL).';
+      return 'Máy chủ chưa đặt mật khẩu quản trị (chạy lệnh lat_admin_set_pass trong file SQL).';
     case 'PGRST202':
     case '404':
       return 'Máy chủ chưa có chức năng duyệt — cần chạy file supabase/lat_admin_duyet.sql trong SQL Editor.';

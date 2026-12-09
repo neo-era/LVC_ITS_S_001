@@ -6,26 +6,27 @@ import { authHeaders, SUPABASE_URL } from './sync';
 
 type Status = AdminMark['status'];
 const $ = (id: string) => document.getElementById(id)!;
-const PASS_KEY = 'lat.admin.pass';
+const TOKEN_KEY = 'lat.admin.token';
 const ss = {
   get: (): string => {
     try {
-      return sessionStorage.getItem(PASS_KEY) ?? '';
+      return sessionStorage.getItem(TOKEN_KEY) ?? '';
     } catch {
       return '';
     }
   },
   set: (v: string): void => {
     try {
-      if (v) sessionStorage.setItem(PASS_KEY, v);
-      else sessionStorage.removeItem(PASS_KEY);
+      if (v) sessionStorage.setItem(TOKEN_KEY, v);
+      else sessionStorage.removeItem(TOKEN_KEY);
     } catch {
       /* bỏ qua */
     }
   },
 };
 
-let pass = ss.get();
+/** Mã phiên (không giữ mật khẩu trên trình duyệt). */
+let token = ss.get();
 let tab: Status = 'moi';
 let rows: AdminMark[] = [];
 let approved: AdminMark[] = [];
@@ -48,13 +49,13 @@ function msg(text: string, undo?: () => void): void {
   }
 }
 
-async function rpc(fn: 'lat_admin_marks' | 'lat_admin_set', body: Record<string, unknown>) {
+async function rpc(fn: 'lat_admin_login' | 'lat_admin_logout' | 'lat_admin_marks' | 'lat_admin_set', body: Record<string, unknown>) {
   let r: Response;
   try {
     r = await fetchT(`${SUPABASE_URL}/rest/v1/rpc/${fn}`, NET_MS, {
       method: 'POST',
       headers: { ...authHeaders(), 'content-type': 'application/json' },
-      body: JSON.stringify({ p_pass: pass, ...body }),
+      body: JSON.stringify(fn === 'lat_admin_login' ? body : { p_token: token, ...body }),
     });
   } catch {
     return { error: 'mang' };
@@ -199,7 +200,7 @@ async function load(fit = true): Promise<boolean> {
   try {
     const r = await rpc('lat_admin_marks', { p_status: tab, p_limit: 2000 });
     if ('error' in r) {
-      if (r.error === 'sai' || r.error === 'tam_khoa' || r.error === 'chua_dat_mat_khau') signOut(false);
+      if (r.error === 'phien') signOut(false);
       msg(errorText(r.error));
       return false;
     }
@@ -229,6 +230,7 @@ async function setStatus(ids: string[], to: Status): Promise<void> {
   await load(false);
   const n = 'n' in r ? r.n : ids.length;
   msg(`${DONE[to]} ${n} dấu.${to === 'duyet' ? ' Dữ liệu đêm sẽ đưa vào app.' : ''}`, async () => {
+    if (!token) return msg('Đã thoát — đăng nhập lại để hoàn tác.');
     const u = await rpc('lat_admin_set', { p_ids: ids, p_status: from });
     if ('error' in u) return msg(errorText(u.error));
     await load(false);
@@ -243,7 +245,8 @@ function showIn(on: boolean): void {
   ($('rv-out') as HTMLButtonElement).hidden = !on;
 }
 function signOut(clearMsg = true): void {
-  pass = '';
+  if (clearMsg && token) void rpc('lat_admin_logout', {});
+  token = '';
   ss.set('');
   rows = [];
   approved = [];
@@ -253,17 +256,26 @@ function signOut(clearMsg = true): void {
   if (clearMsg) msg('Đã thoát.');
 }
 
-$('rv-form').addEventListener('submit', (e) => {
+let loggingIn = false;
+$('rv-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const input = $('rv-pass') as HTMLInputElement;
-  pass = input.value;
-  if (!pass) return msg('Nhập mật khẩu quản trị.');
-  void load().then((ok) => {
-    if (!ok) return;
-    ss.set(pass);
+  if (!input.value) return msg('Nhập mật khẩu quản trị.');
+  if (loggingIn || busy) return msg('Đang xử lý, chờ giây lát…');
+  loggingIn = true;
+  msg('Đang đăng nhập…');
+  try {
+    const r = await rpc('lat_admin_login', { p_pass: input.value });
+    if ('error' in r) return msg(errorText(r.error));
+    if (!('token' in r)) return msg(errorText('du_lieu'));
+    token = r.token;
+    ss.set(token);
     input.value = '';
     showIn(true);
-  });
+    await load();
+  } finally {
+    loggingIn = false;
+  }
 });
 $('rv-out').addEventListener('click', () => signOut());
 document.querySelectorAll<HTMLButtonElement>('.rv-tabs [data-st]').forEach((b) =>
@@ -274,7 +286,7 @@ document.querySelectorAll<HTMLButtonElement>('.rv-tabs [data-st]').forEach((b) =
     void load();
   }),
 );
-if (pass) {
+if (token) {
   showIn(true);
   void load();
 }

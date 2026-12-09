@@ -47,7 +47,7 @@ describe('nhãn & liên kết', () => {
 
   it('lỗi máy chủ ra câu tiếng Việt dễ hiểu', () => {
     expect(errorText('sai')).toMatch(/Sai mật khẩu/);
-    expect(errorText('tam_khoa')).toMatch(/15 phút/);
+    expect(errorText('phien')).toMatch(/hết hạn/);
     expect(errorText('chua_dat_mat_khau')).toMatch(/chưa đặt/i);
     expect(errorText('PGRST202')).toMatch(/SQL/);
     expect(errorText('???')).toMatch(/\?\?\?/);
@@ -63,5 +63,8 @@ describe('parseAdmin', () => {
     expect(parseAdmin({ error: 'sai' })).toEqual({ error: 'sai' });
     expect(parseAdmin(null)).toEqual({ error: 'du_lieu' });
     expect(parseAdmin({ n: 3 })).toEqual({ n: 3 });
+    const tok = 'a'.repeat(64);
+    expect(parseAdmin({ token: tok, expires_at: 'x' })).toEqual({ token: tok });
+    expect(parseAdmin({ token: '<script>' })).toEqual({ error: 'du_lieu' });
   });
 });
