@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Duyệt dấu camera — Lái An Toàn</title>
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0B0F14">
+<link rel="icon" type="image/png" href="./icons/favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;800&display=swap" rel="stylesheet">
+<script type="module" src="/src/review-page.ts"></script>
+</head>
+<body>
+<div class="fleet-app">
+  <header class="fleet-head">
+    <div class="fleet-title">
+      <a id="rv-back" class="fleet-back" href="./" aria-label="Quay lại app" title="Quay lại app">‹</a>
+      <h1>Duyệt dấu camera</h1>
+      <button class="secondary rv-out" id="rv-out" type="button" hidden>Thoát</button>
+    </div>
+    <form id="rv-form" class="fleet-form">
+      <label for="rv-pass" class="sr-only">Mật khẩu quản trị</label>
+      <input id="rv-pass" type="password" autocomplete="current-password" placeholder="Mật khẩu quản trị">
+      <button class="primary" type="submit">Vào</button>
+    </form>
+    <div class="rv-tabs" role="tablist" aria-label="Trạng thái" hidden>
+      <button type="button" role="tab" data-st="moi" aria-selected="true">Chờ duyệt <span></span></button>
+      <button type="button" role="tab" data-st="duyet" aria-selected="false">Đã duyệt <span></span></button>
+      <button type="button" role="tab" data-st="tu_choi" aria-selected="false">Từ chối <span></span></button>
+    </div>
+    <p class="muted note" id="rv-msg" role="status" aria-live="polite">Nhập mật khẩu quản trị để xem các dấu camera, điểm đen người dùng gửi về. Dấu được duyệt sẽ vào dữ liệu đêm và hiện trên app từ hôm sau.</p>
+  </header>
+  <div class="fleet-body">
+    <div id="rv-map" class="fleet-map"></div>
+    <ul id="rv-list" class="fleet-list"></ul>
+  </div>
+</div>
+</body>
+</html>

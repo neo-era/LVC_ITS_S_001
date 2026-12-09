@@ -27,6 +27,7 @@ export default defineConfig({
       input: {
         main: join(__dirname, 'index.html'),
         fleet: join(__dirname, 'fleet.html'),
+        duyet: join(__dirname, 'duyet.html'),
         ...(process.env.OCR_TEST ? { ocrtest: join(__dirname, 'tools/ocr/ocr-test.html') } : {}),
       },
     },
