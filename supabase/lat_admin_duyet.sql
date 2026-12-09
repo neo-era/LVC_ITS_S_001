@@ -10,18 +10,11 @@
 --  • Mọi lần đổi trạng thái ghi vào nhật ký lat_admin_log.
 create extension if not exists pgcrypto with schema extensions;
 
--- Bản trước (nếu đã chạy): bỏ cột/hàm khoá tạm không còn dùng.
-drop function if exists public.lat_admin_marks(text, text, integer);
-drop function if exists public.lat_admin_set(text, text[], text);
-drop function if exists public.lat_admin_ok(text);
-
 create table if not exists public.lat_admin (
   id          integer primary key default 1 check (id = 1),
   pass_hash   text not null,
   updated_at  timestamptz not null default now()
 );
-alter table public.lat_admin drop column if exists fails;
-alter table public.lat_admin drop column if exists fail_since;
 
 create table if not exists public.lat_admin_session (
   token_hash  text primary key,
@@ -64,7 +57,10 @@ begin
   if p_pass is null or octet_length(p_pass) not between 1 and 72 or extensions.crypt(p_pass, h) <> h then
     return jsonb_build_object('error', 'sai');
   end if;
+  -- dọn phiên hết hạn; giữ tối đa 20 phiên còn hạn (bỏ phiên cũ nhất)
   delete from public.lat_admin_session where expires_at < now();
+  delete from public.lat_admin_session where token_hash in (
+    select token_hash from public.lat_admin_session order by expires_at desc offset 19);
   tok := encode(extensions.gen_random_bytes(32), 'hex');
   insert into public.lat_admin_session (token_hash, expires_at)
   values (encode(extensions.digest(tok, 'sha256'), 'hex'), now() + interval '8 hours');
@@ -112,12 +108,21 @@ declare n integer;
 begin
   if not public.lat_admin_session_ok(p_token) then return jsonb_build_object('error', 'phien'); end if;
   if p_status is null or p_status not in ('moi', 'duyet', 'tu_choi') then return jsonb_build_object('error', 'trang_thai'); end if;
-  insert into public.lat_admin_log (mark_id, from_status, to_status)
-    select id, status, p_status from public.lat_camera_marks
-    where id = any (p_ids[1:500]) and status is distinct from p_status;
-  update public.lat_camera_marks set status = p_status
-    where id = any (p_ids[1:500]) and status is distinct from p_status;
-  get diagnostics n = row_count;
+  -- một câu lệnh: khoá dòng, đổi trạng thái, ghi nhật ký đúng trạng thái cũ
+  with old as (
+    select id, status from public.lat_camera_marks
+    where id = any (p_ids[1:500]) and status is distinct from p_status
+    for update
+  ), up as (
+    update public.lat_camera_marks m set status = p_status
+    from old where m.id = old.id
+    returning old.id, old.status
+  ), lg as (
+    insert into public.lat_admin_log (mark_id, from_status, to_status)
+    select id, status, p_status from up
+    returning 1
+  )
+  select count(*) into n from lg;
   return jsonb_build_object('n', n);
 end $$;
 
